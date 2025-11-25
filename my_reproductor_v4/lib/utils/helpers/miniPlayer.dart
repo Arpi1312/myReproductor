@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:mi_Reproductor_V4/clases/audioControllerClass.dart';
 import 'package:mi_Reproductor_V4/clases/songClass.dart';
 import 'package:mi_Reproductor_V4/screens/playerScreen.dart';
 
@@ -31,178 +32,99 @@ class MiniPlayer extends StatefulWidget {
 }
 
 class _MiniPlayerState extends State<MiniPlayer> {
+  final AudioController _audioController = AudioController();
   late AudioPlayer _player;
   bool _isPlaying = false;
-  Duration _position = Duration.zero;
-  Duration _duration = Duration.zero;
 
   @override
   void initState() {
     super.initState();
-    _player = AudioPlayer();
-    _load();
-    _player.positionStream.listen((pos) {
-      setState(() => _position = pos);
-    });
-    _player.durationStream.listen((dur) {
-      setState(() => _duration = dur ?? Duration.zero);
-    });
+    _player = _audioController.player;
+    
+    // SOLO ESCUCHAR EL ESTADO - NO CARGAR NADA
     _player.playerStateStream.listen((state) {
-      setState(() {
-        _isPlaying = state.playing;
-      });
+      if (mounted) setState(() => _isPlaying = state.playing);
     });
-  }
-
-  @override
-  void didUpdateWidget(MiniPlayer oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.filePath != oldWidget.filePath && widget.filePath != null) {
-      _load();
-    }
-  }
-
-  Future<void> _load() async {
-    if (widget.filePath != null) {
-      try {
-        await _player.setFilePath(widget.filePath!);
-      } catch (_) {}
-    }
-  }
-
-  @override
-  void dispose() {
-    _player.dispose();
-    super.dispose();
-  }
-
-  void _togglePlay() async {
-    if (_isPlaying) {
-      await _player.pause();
-    } else {
-      await _player.play();
-    }
-  }
-
-  String _formatTime(Duration d) {
-    String twoDigits(int n) => n.toString().padLeft(2, '0');
-    final m = twoDigits(d.inMinutes.remainder(60));
-    final s = twoDigits(d.inSeconds.remainder(60));
-    return "$m:$s";
   }
 
   @override
   Widget build(BuildContext context) {
     if (widget.filePath == null) return const SizedBox.shrink();
+
     return GestureDetector(
       onTap: () {
         if (widget.song != null) {
+          // SOLO NAVEGAR - NO TOCAR AudioController
           Navigator.push(
             context,
             MaterialPageRoute(
               builder: (_) => PlayerScreen(
                 song: widget.song!,
                 bgColor: widget.bgColor,
-                audioPlayer: _player,  // <-- PASAR EL PLAYER COMPARTIDO
-                playlist: widget.playlist,
-                currentIndex: widget.playlistIndex,
+                playlist: _audioController.playlist.isNotEmpty 
+                    ? _audioController.playlist 
+                    : (widget.playlist ?? [widget.song!]),
+                currentIndex: _audioController.currentIndex,
               ),
             ),
           );
         }
       },
       child: Container(
-        decoration: const BoxDecoration(
-          color: Colors.black,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        height: 70,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [
+              widget.bgColor?.withOpacity(0.8) ?? Colors.grey.withOpacity(0.8),
+              widget.bgColor ?? Colors.grey,
+            ],
+          ),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
         child: Row(
           children: [
-            // Info de la canción
+            // Artwork
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: widget.artworkPath != null
+                  ? Image.file(File(widget.artworkPath!), width: 54, height: 54, fit: BoxFit.cover)
+                  : Container(
+                      width: 54,
+                      height: 54,
+                      color: Colors.white24,
+                      child: const Icon(Icons.music_note, color: Colors.white70),
+                    ),
+            ),
+            const SizedBox(width: 12),
+            
+            // Song info
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Text(
-                    widget.songName ?? '',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 18,
-                    ),
+                    widget.songName ?? 'Unknown',
+                    style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
                     overflow: TextOverflow.ellipsis,
                   ),
                   Text(
-                    widget.artist ?? '',
+                    widget.artist ?? 'Unknown Artist',
                     style: const TextStyle(color: Colors.white70, fontSize: 14),
                     overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      Text(
-                        _formatTime(_position),
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 12,
-                        ),
-                      ),
-                      Expanded(
-                        child: Slider(
-                          value: _position.inSeconds.toDouble(),
-                          min: 0,
-                          max: _duration.inSeconds.toDouble() > 0
-                              ? _duration.inSeconds.toDouble()
-                              : 1,
-                          onChanged: (value) {
-                            _player.seek(Duration(seconds: value.toInt()));
-                          },
-                          activeColor: Colors.white,
-                          inactiveColor: Colors.white24,
-                        ),
-                      ),
-                      Text(
-                        _formatTime(_duration),
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
                   ),
                 ],
               ),
             ),
-            // Botón play/pause
+            
+            // Play/Pause button
             IconButton(
               icon: Icon(
-                _isPlaying
-                    ? Icons.pause_circle_filled
-                    : Icons.play_circle_filled,
+                _isPlaying ? Icons.pause : Icons.play_arrow,
                 color: Colors.white,
-                size: 38,
+                size: 32,
               ),
-              onPressed: _togglePlay,
-            ),
-            // Carátula
-            ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child:
-                  widget.artworkPath != null &&
-                      File(widget.artworkPath!).existsSync()
-                  ? Image.file(
-                      File(widget.artworkPath!),
-                      width: 48,
-                      height: 48,
-                      fit: BoxFit.cover,
-                    )
-                  : Container(
-                      width: 48,
-                      height: 48,
-                      color: Colors.white24,
-                      child: const Icon(Icons.music_note, color: Colors.white),
-                    ),
+              onPressed: _audioController.togglePlay,
             ),
           ],
         ),

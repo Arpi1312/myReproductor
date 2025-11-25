@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
-// ...existing code...
+import 'package:just_audio/just_audio.dart';
+import 'package:mi_Reproductor_V4/clases/audioControllerClass.dart';
 import 'package:mi_Reproductor_V4/clases/playlistClass.dart';
 import 'package:mi_Reproductor_V4/screens/playlistScreen.dart';
 import 'package:palette_generator/palette_generator.dart';
@@ -23,7 +25,10 @@ class Homescreen extends StatefulWidget {
 }
 
 class _HomescreenState extends State<Homescreen> {
+  final AudioController _audioController = AudioController();
   String nombre = "Invitado";
+  StreamSubscription<PlayerState>? _playerStateSub;
+  StreamSubscription<Song?>? _currentSongSub; 
 
   final OnAudioQuery audioQuery = OnAudioQuery();
   List<Playlist> playlists = [];
@@ -46,6 +51,35 @@ class _HomescreenState extends State<Homescreen> {
     leerDatos();
     loadAudios();
     _loadPlaylists();
+
+    // ESCUCHAR CAMBIOS DE CANCIÓN desde AudioController
+    _playerStateSub = _audioController.player.playerStateStream.listen((state) {
+      // Cuando cambia la canción, actualizar _currentSong
+      final newSong = _audioController.currentSong;
+      if (newSong != null && newSong != _currentSong) {
+        setState(() {
+          _currentSong = newSong;
+        });
+        _setDominantColorForSong(newSong);
+      }
+    });
+
+    // ESCUCHAR CAMBIOS DE CANCIÓN desde AudioController
+    _currentSongSub = _audioController.currentSongStream.listen((newSong) {
+      if (newSong != null && mounted) {
+        setState(() {
+          _currentSong = newSong;
+        });
+        _setDominantColorForSong(newSong);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _playerStateSub?.cancel();
+    _currentSongSub?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadPlaylists() async {
@@ -55,8 +89,9 @@ class _HomescreenState extends State<Homescreen> {
       try {
         final List<dynamic> data = jsonDecode(raw);
         setState(() {
-          playlists =
-              data.map((e) => Playlist.fromJson(Map<String, dynamic>.from(e))).toList();
+          playlists = data
+              .map((e) => Playlist.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
         });
         return;
       } catch (e) {
@@ -79,16 +114,29 @@ class _HomescreenState extends State<Homescreen> {
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('Nueva playlist'),
-        content: TextField(controller: controller, decoration: const InputDecoration(hintText: 'Nombre')),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(hintText: 'Nombre'),
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
-          TextButton(onPressed: () => Navigator.pop(context, controller.text.trim()), child: const Text('Crear')),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text('Crear'),
+          ),
         ],
       ),
     );
 
     if (name != null && name.isNotEmpty) {
-      final newPl = Playlist(id: DateTime.now().millisecondsSinceEpoch.toString(), nombre: name, canciones: []);
+      final newPl = Playlist(
+        id: DateTime.now().millisecondsSinceEpoch.toString(),
+        nombre: name,
+        canciones: [],
+      );
       setState(() => playlists.add(newPl));
       await _savePlaylists();
     }
@@ -110,8 +158,7 @@ class _HomescreenState extends State<Homescreen> {
           }
           await _savePlaylists();
         },
-        onSongSelected: (song) {
-          // Cuando toca una canción en la playlist, actualiza _currentSong
+        onSongSelected: (song) { // <-- AÑADE ESTE CALLBACK
           setState(() {
             _currentSong = song;
           });
@@ -194,7 +241,7 @@ class _HomescreenState extends State<Homescreen> {
         );
         return palette.dominantColor?.color;
       }
-        } catch (e) {
+    } catch (e) {
       // ignora errores y devuelve null (fallback más abajo)
       debugPrint('Error extrayendo color: $e');
     }
@@ -308,18 +355,23 @@ class _HomescreenState extends State<Homescreen> {
                                   final imgPath = getArtistImagePath(artista);
 
                                   return GestureDetector(
-                                    onTap: () {
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) => ArtistScreen(
-                                            artista: artista,
-                                            canciones: canciones,
-                                            // <-- tu lista completa de canciones
-                                          ),
-                                        ),
-                                      );
-                                    },
+    onTap: () {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ArtistScreen(
+            artista: artista,
+            canciones: canciones,
+            onSongSelected: (song) { // <-- AÑADE CALLBACK
+              setState(() {
+                _currentSong = song;
+              });
+              _setDominantColorForSong(song);
+            },
+          ),
+        ),
+      );
+    },
                                     child: Padding(
                                       padding: const EdgeInsets.only(right: 20),
                                       child: Column(
@@ -356,63 +408,74 @@ class _HomescreenState extends State<Homescreen> {
                     ),
                   ),
                   Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            const SizedBox(width: 20),
-            // botón Crear
-            GestureDetector(
-              onTap: _createPlaylistDialog,
-              child: Column(
-                children: [
-                  Container(
-                    width: 100,
-                    height: 100,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(15),
-                      color: Colors.black12,
-                    ),
-                    child: const Icon(Icons.add, size: 36),
-                  ),
-                  const SizedBox(height: 10),
-                  const Text("Crear", style: TextStyle(color: Colors.black)),
-                ],
-              ),
-            ),
-            const SizedBox(width: 16),
-            // playlists existentes
-            ...playlists.map((pl) {
-              return Padding(
-                padding: const EdgeInsets.only(right: 16),
-                child: GestureDetector(
-                  onTap: () => _openPlaylist(pl),
-                  child: Column(
-                    children: [
-                      Container(
-                        width: 100,
-                        height: 100,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(15),
-                          color: Colors.grey,
-                        ),
-                        child: const Icon(Icons.queue_music, color: Colors.white70),
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          const SizedBox(width: 20),
+                          // botón Crear
+                          GestureDetector(
+                            onTap: _createPlaylistDialog,
+                            child: Column(
+                              children: [
+                                Container(
+                                  width: 100,
+                                  height: 100,
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(15),
+                                    color: Colors.black12,
+                                  ),
+                                  child: const Icon(Icons.add, size: 36),
+                                ),
+                                const SizedBox(height: 10),
+                                const Text(
+                                  "Crear",
+                                  style: TextStyle(color: Colors.black),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 16),
+                          // playlists existentes
+                          ...playlists.map((pl) {
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 16),
+                              child: GestureDetector(
+                                onTap: () => _openPlaylist(pl),
+                                child: Column(
+                                  children: [
+                                    Container(
+                                      width: 100,
+                                      height: 100,
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(15),
+                                        color: Colors.grey,
+                                      ),
+                                      child: const Icon(
+                                        Icons.queue_music,
+                                        color: Colors.white70,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    SizedBox(
+                                      width: 100,
+                                      child: Text(
+                                        pl.nombre,
+                                        overflow: TextOverflow.ellipsis,
+                                        textAlign: TextAlign.center,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                          const SizedBox(width: 20),
+                        ],
                       ),
-                      const SizedBox(height: 10),
-                      SizedBox(
-                          width: 100,
-                          child: Text(pl.nombre, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center)),
-                    ],
+                    ),
                   ),
-                ),
-              );
-            }).toList(),
-            const SizedBox(width: 20),
-          ],
-        ),
-      ),
-    ),
 
                   Container(
                     padding: EdgeInsets.all(20),
@@ -435,15 +498,18 @@ class _HomescreenState extends State<Homescreen> {
                         // ...existing code...
                         for (var c in canciones)
                           GestureDetector(
-                            onTap: () {
+                            onTap: () async {
                               setState(() {
                                 _currentSong = canciones[canciones.indexOf(c)];
                               });
                               _setDominantColorForSong(
                                 canciones[canciones.indexOf(c)],
                               );
-
-              
+                              await _audioController.setPlaylist(
+                                canciones,
+                                initialIndex: canciones.indexOf(c),
+                                autoPlay: true,
+                              );
                             },
                             child: Container(
                               width: double.infinity,
@@ -458,20 +524,20 @@ class _HomescreenState extends State<Homescreen> {
                                   ClipRRect(
                                     borderRadius: BorderRadius.circular(8),
                                     child: QueryArtworkWidget(
-                                            id: c.id,
-                                            type: ArtworkType.AUDIO,
-                                            artworkWidth: 56,
-                                            artworkHeight: 56,
-                                            nullArtworkWidget: Container(
-                                              width: 56,
-                                              height: 56,
-                                              color: Colors.white24,
-                                              child: const Icon(
-                                                Icons.music_note,
-                                                color: Colors.white70,
-                                              ),
-                                            ),
-                                          ),
+                                      id: c.id,
+                                      type: ArtworkType.AUDIO,
+                                      artworkWidth: 56,
+                                      artworkHeight: 56,
+                                      nullArtworkWidget: Container(
+                                        width: 56,
+                                        height: 56,
+                                        color: Colors.white24,
+                                        child: const Icon(
+                                          Icons.music_note,
+                                          color: Colors.white70,
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                   const SizedBox(width: 12),
                                   Expanded(

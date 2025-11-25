@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:mi_Reproductor_V4/clases/audioControllerClass.dart';
 import 'package:mi_Reproductor_V4/clases/playlistClass.dart';
 import 'package:mi_Reproductor_V4/clases/songClass.dart';
-import 'package:mi_Reproductor_V4/screens/playerScreen.dart';
 
 class PlaylistDetailScreen extends StatefulWidget {
   final Playlist playlist;
@@ -22,6 +22,7 @@ class PlaylistDetailScreen extends StatefulWidget {
 }
 
 class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
+  final AudioController _audioController = AudioController();
   late Playlist pl;
 
   @override
@@ -87,15 +88,6 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
     widget.onChanged(pl);
   }
 
-  void _playPlaylist() {
-    if (pl.canciones.isEmpty) return;
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => PlayerScreen(song: pl.canciones[0], playlist: pl.canciones, currentIndex: 0),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -104,28 +96,37 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
         title: Text(pl.nombre),
         actions: [
           IconButton(onPressed: _showAddSongs, icon: const Icon(Icons.add)),
-          IconButton(onPressed: _playPlaylist, icon: const Icon(Icons.play_arrow)),
+          IconButton(
+            onPressed: () async {
+              if (pl.canciones.isNotEmpty) {
+                widget.onSongSelected?.call(pl.canciones[0]); // <-- NOTIFICAR
+                await _audioController.setPlaylist(pl.canciones, initialIndex: 0, autoPlay: true);
+                Navigator.pop(context);
+              }
+            },
+            icon: const Icon(Icons.play_arrow),
+          ),
         ],
       ),
       body: ListView.builder(
-  itemCount: pl.canciones.length,
-  itemBuilder: (context, i) {
-    final s = pl.canciones[i];
-    return ListTile(
-      title: Text(s.nombre),
-      subtitle: Text(s.artista),
-      trailing: IconButton(
-        icon: const Icon(Icons.delete),
-        onPressed: () => _removeSong(s),
+        itemCount: pl.canciones.length,
+        itemBuilder: (context, i) {
+          final s = pl.canciones[i];
+          return ListTile(
+            title: Text(s.nombre),
+            subtitle: Text(s.artista),
+            trailing: IconButton(
+              icon: const Icon(Icons.delete),
+              onPressed: () => _removeSong(s),
+            ),
+            onTap: () async {
+              widget.onSongSelected?.call(s); // <-- NOTIFICAR ANTES DE REPRODUCIR
+              await _audioController.setPlaylist(pl.canciones, initialIndex: i, autoPlay: true);
+              Navigator.pop(context);
+            },
+          );
+        },
       ),
-      onTap: () {
-        // Actualiza la canción actual en homeScreen
-        widget.onSongSelected?.call(s);
-        Navigator.pop(context);
-      },
-    );
-  },
-),
     );
   }
 }
